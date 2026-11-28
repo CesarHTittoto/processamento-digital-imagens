@@ -1,0 +1,114 @@
+[[cap20]]
+== Capítulo 20: Quantização Vetorial com K-Means
+
+.Clique para expandir os exercícios do Capítulo 20
+[%collapsible]
+====
+=== Exercício 1: 10 Rodadas com `nRodadas=1` e `KMEANS_RANDOM_CENTERS` (`kmeans_random.cpp`)
+
+.Descrição do Problema
+Utilizando o programa `kmeans.cpp` como referência, implementar um programa que execute o algoritmo com `nRodadas=1` e inicialização aleatória dos centros (`cv::KMEANS_RANDOM_CENTERS`) em substituição a `cv::KMEANS_PP_CENTERS`. Realizar 10 rodadas distintas do algoritmo, salvando cada resultado individualmente, comparar as imagens produzidas e explicar por que elas podem diferir tanto.
+
+.Solução Proposta
+. Carregar a imagem colorida de entrada (`cv::IMREAD_COLOR`) e organizar os pixels como amostras tridimensionais (`CV_32F`) no espaço de cores.
+. Executar um laço de 10 iterações independentes atualizando a semente do gerador aleatório do OpenCV (`cv::theRNG().state`) a cada execução.
+. Chamar `cv::kmeans()` com `nClusters = 8`, `nRodadas = 1` e a flag `cv::KMEANS_RANDOM_CENTERS`, reconstruindo a imagem quantizada a partir dos rótulos e dos centros encontrados.
+. Salvar cada rodada em um arquivo separado (`kmeans_rodada_01.png` a `kmeans_rodada_10.png`) e registrar a compacidade obtida para análise comparativa.
+
+.Código Fonte (`kmeans_random.cpp`)
+[source,cpp]
+----
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <opencv2/opencv.hpp>
+#include <sstream>
+
+int main(int argc, char** argv) {
+  int nClusters = 8;
+  int nRodadas = 1;
+  int totalExecucoes = 10;
+
+  if (argc != 2) {
+    std::cout << "Uso: " << argv[0] << " <imagem_entrada>\n";
+    return EXIT_FAILURE;
+  }
+
+  cv::Mat img = cv::imread(argv[1], cv::IMREAD_COLOR);
+  if (img.empty()) {
+    std::cout << "Erro ao abrir a imagem: " << argv[1] << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  cv::Mat samples(img.rows * img.cols, 3, CV_32F);
+  for (int y = 0; y < img.rows; y++) {
+    for (int x = 0; x < img.cols; x++) {
+      for (int z = 0; z < 3; z++) {
+        samples.at<float>(y + x * img.rows, z) = img.at<cv::Vec3b>(y, x)[z];
+      }
+    }
+  }
+
+  for (int i = 1; i <= totalExecucoes; i++) {
+    cv::theRNG().state =
+        std::chrono::high_resolution_clock::now().time_since_epoch().count() +
+        i * 1000;
+
+    cv::Mat rotulos, centros;
+
+    double compacidade = cv::kmeans(
+        samples, nClusters, rotulos,
+        cv::TermCriteria(cv::TermCriteria::EPS | cv::TermCriteria::COUNT, 10000,
+                         0.0001),
+        nRodadas, cv::KMEANS_RANDOM_CENTERS, centros);
+
+    cv::Mat rotulada(img.size(), img.type());
+    for (int y = 0; y < img.rows; y++) {
+      for (int x = 0; x < img.cols; x++) {
+        int indice = rotulos.at<int>(y + x * img.rows, 0);
+        rotulada.at<cv::Vec3b>(y, x)[0] =
+            static_cast<uchar>(centros.at<float>(indice, 0));
+        rotulada.at<cv::Vec3b>(y, x)[1] =
+            static_cast<uchar>(centros.at<float>(indice, 1));
+        rotulada.at<cv::Vec3b>(y, x)[2] =
+            static_cast<uchar>(centros.at<float>(indice, 2));
+      }
+    }
+
+    std::ostringstream filename;
+    filename << "kmeans_rodada_" << std::setw(2) << std::setfill('0') << i
+             << ".png";
+    cv::imwrite(filename.str(), rotulada);
+
+    std::cout << "Rodada " << std::setw(2) << i
+              << " concluida | Compacidade: " << compacidade
+              << " | Salva em: " << filename.str() << std::endl;
+  }
+
+  return EXIT_SUCCESS;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Ao comparar as 10 execuções individuais (`kmeans_rodada_01.png` a `kmeans_rodada_10.png`), nota-se que as imagens podem apresentar diferenças marcantes na paleta final, no contraste e na preservação de regiões de cor específicas. Isso ocorre pelos seguintes motivos:
+
+* **Convergência para mínimos locais:** O algoritmo K-Means otimiza iterativamente uma função objetivo não convexa (a soma das distâncias intra-cluster), o que garante convergência para um mínimo local dependente do ponto de partida, e não necessariamente para o ótimo global.
+* **Inicialização puramente aleatória (`KMEANS_RANDOM_CENTERS`):** Diferentemente de `KMEANS_PP_CENTERS` (que espalha os centros iniciais de forma probabilística para cobrir melhor o espaço de cores), a escolha aleatória uniforme pode concentrar vários centros iniciais em uma mesma faixa tonal predominante e deixar cores menos frequentes sem centro próximo.
+* **Ausência de seleção entre múltiplas tentativas (`nRodadas = 1`):** Com apenas uma rodada por chamada em vez de múltiplas tentativas internas com seleção da menor compacidade, cada execução reflete diretamente o sorteio inicial daquela iteração.
+
+.Imagem original de referência e comparação entre rodadas do K-Means
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Imagem Original (`por-do-sol-ponta-negra.png`)
+image::kmeans/por-do-sol-ponta-negra.png[Imagem Original por-do-sol-ponta-negra.png, width=400]
+^| .Rodada 01 (`kmeans_rodada_01.png`)
+image::kmeans/kmeans_rodada_01.png[Rodada 01, width=400]
+
+^| .Rodada 05 (`kmeans_rodada_05.png`)
+image::kmeans/kmeans_rodada_05.png[Rodada 05, width=400]
+^| .Rodada 10 (`kmeans_rodada_10.png`)
+image::kmeans/kmeans_rodada_10.png[Rodada 10, width=400]
+|===
+====

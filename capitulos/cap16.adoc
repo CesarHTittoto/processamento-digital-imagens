@@ -1,0 +1,238 @@
+[[cap16]]
+== Capítulo 16: A Transformada Discreta de Fourier (DFT)
+
+.Clique para expandir os exercícios do Capítulo 16
+[%collapsible]
+====
+=== Exercício 1: Espectro de Magnitude da Imagem Senoidal PNG (`dft.cpp`)
+
+.Descrição do Problema
+Utilizando o programa `dft.cpp` como referência, calcular e apresentar o espectro de magnitude da imagem `senoidal256.png` ($256 \times 256$ pixels, contendo uma senoide horizontal de 8 períodos), comparando o resultado obtido com o valor teórico esperado para a Transformada de Fourier de uma função senoidal.
+
+.Solução Proposta
+. Carregar a imagem em tons de cinza (`cv::IMREAD_GRAYSCALE`) e expandir suas dimensões para o tamanho ótimo de cálculo da DFT (`cv::getOptimalDFTSize()`).
+. Montar a matriz complexa de dois canais (parte real contendo os pixels da imagem e parte imaginária nula) e aplicar `cv::dft()`.
+. Rearranjar os quadrantes da transformada (`swapQuadrants()`) para deslocar a componente de frequência zero (nível DC) para o centro da imagem.
+. Calcular a magnitude espectral, aplicar compressão de faixa dinâmica via escala logarítmica e normalizar para o intervalo `[0, 1]`:
++
+[stem]
+++++
+M(u,v) = \log\left(1 + \sqrt{\text{Re}(F(u,v))^2 + \text{Im}(F(u,v))^2}\right)
+++++
+. Salvar o espectro de magnitude e o espectro de fase em disco para análise.
+
+.Código Fonte (`dft.cpp`)
+[source,cpp]
+----
+#include <iostream>
+#include <opencv2/opencv.hpp>
+#include <vector>
+
+void swapQuadrants(cv::Mat& image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols & -2, image.rows & -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+int main(int argc, char** argv) {
+  cv::Mat image, padded, complexImage;
+  std::vector<cv::Mat> planos;
+
+  if (argc < 2) {
+    std::cout << "Uso: " << argv[0] << " <caminho_imagem>" << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout << "Erro abrindo imagem " << argv[1] << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  planos.push_back(cv::Mat_<float>(padded));
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::split(complexImage, planos);
+
+  cv::Mat magn, fase;
+  cv::cartToPolar(planos[0], planos[1], magn, fase, false);
+  cv::normalize(fase, fase, 0, 1, cv::NORM_MINMAX);
+
+  cv::magnitude(planos[0], planos[1], magn);
+  magn += cv::Scalar::all(1);
+  cv::log(magn, magn);
+  cv::normalize(magn, magn, 0, 1, cv::NORM_MINMAX);
+
+  cv::Mat magn_out, fase_out;
+  magn.convertTo(magn_out, CV_8U, 255.0);
+  fase.convertTo(fase_out, CV_8U, 255.0);
+  cv::imwrite("espectro_magnitude_png.png", magn_out);
+  cv::imwrite("espectro_fase_png.png", fase_out);
+
+  cv::imshow("Imagem", image);
+  cv::imshow("Espectro de magnitude (PNG)", magn);
+  cv::imshow("Espectro de fase (PNG)", fase);
+
+  cv::waitKey();
+  return EXIT_SUCCESS;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Teoricamente, a Transformada de Fourier de uma senoide pura com deslocamento médio (nível DC) stem:[f(x,y) = A + B\sin(2\pi u_0 x)] consiste estritamente em **três impulsos (deltas de Dirac)** alinhados no eixo horizontal das frequências: um impulso central na origem stem:[(0,0)] correspondente ao nível médio stem:[A], e dois impulsos simétricos em stem:[(-u_0, 0)] e stem:[(+u_0, 0)] (neste caso, deslocados 8 pixels à esquerda e à direita do centro).
+
+No espectro obtido a partir da imagem `senoidal256.png`, observa-se a presença dos três picos principais esperados na linha central horizontal, porém acompanhados de **vários picos espúrios (harmônicos secundários)** espalhados ao longo do eixo horizontal. Esse desvio em relação ao modelo teórico ocorre porque o formato PNG armazena os pixels como inteiros sem sinal de 8 bits (`uint8`, valores entre 0 e 255). O arredondamento contínuo da função seno para valores inteiros introduz ruído de quantização periódico, criando distorções não lineares que geram componentes de alta frequência no domínio de Fourier.
+
+.Comparação entre a imagem senoidal PNG e seu espectro de magnitude
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Imagem Original (`senoidal256.png`)
+image::dft/senoidal256.png[Imagem Senoidal PNG, width=300]
+^| .Espectro de Magnitude (`espectro_magnitude_png.png`)
+image::dft/espectro_magnitude_png.png[Espectro Magnitude PNG, width=300]
+|===
+
+---
+
+=== Exercício 2: Espectro de Magnitude via Arquivo YAML em Ponto Flutuante (`dft_yml.cpp`)
+
+.Descrição do Problema
+Adaptar o programa `dft.cpp` utilizando a classe `cv::FileStorage` para carregar a matriz da imagem senoidal armazenada em precisão de ponto flutuante no arquivo `senoide-256.yml`, comparando o novo espectro gerado com o resultado anterior e com o modelo teórico.
+
+.Solução Proposta
+. Abrir o arquivo `senoide-256.yml` em modo de leitura (`cv::FileStorage::READ`) e extrair a matriz armazenada na chave `"mat"` diretamente no formato `CV_32F`.
+. Aplicar o preenchimento de bordas (`cv::copyMakeBorder`), montar a estrutura complexa e calcular a DFT seguida do deslocamento de quadrantes (`swapQuadrants()`).
+. Calcular o logaritmo da magnitude espectral, normalizar a saída e salvar a imagem resultante (`espectro_magnitude_yml.png`).
+
+.Código Fonte (`dft_yml.cpp`)
+[source,cpp]
+----
+#include <iostream>
+#include <opencv2/opencv.hpp>
+#include <vector>
+
+void swapQuadrants(cv::Mat& image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols & -2, image.rows & -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+int main(int argc, char** argv) {
+  cv::Mat image, padded, complexImage;
+  std::vector<cv::Mat> planos;
+
+  if (argc < 2) {
+    std::cout << "Uso: " << argv[0] << " <caminho_arquivo_yml>" << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  cv::FileStorage fs(argv[1], cv::FileStorage::READ);
+  if (!fs.isOpened()) {
+    std::cout << "Erro abrindo arquivo YAML: " << argv[1] << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  fs["mat"] >> image;
+  fs.release();
+
+  if (image.empty()) {
+    std::cout << "Matriz vazia ou chave 'mat' nao encontrada no YAML." << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  cv::Mat realPlane;
+  padded.convertTo(realPlane, CV_32F);
+  planos.push_back(realPlane);
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::split(complexImage, planos);
+
+  cv::Mat magn;
+  cv::magnitude(planos[0], planos[1], magn);
+  magn += cv::Scalar::all(1);
+  cv::log(magn, magn);
+  cv::normalize(magn, magn, 0, 1, cv::NORM_MINMAX);
+
+  cv::Mat image_display, magn_out;
+  cv::normalize(image, image_display, 0, 1, cv::NORM_MINMAX);
+  magn.convertTo(magn_out, CV_8U, 255.0);
+  cv::imwrite("espectro_magnitude_yml.png", magn_out);
+
+  cv::imshow("Imagem (YAML)", image_display);
+  cv::imshow("Espectro de magnitude (YAML)", magn);
+
+  cv::waitKey();
+  return EXIT_SUCCESS;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Ao processar a matriz proveniente do arquivo `senoide-256.yml`, todos os harmônicos espúrios horizontais desaparecem completamente. O espectro resultante exibe um fundo totalmente preto contendo **unicamente três pontos brancos nítidos** no centro horizontal: o impulso da componente DC no centro exato stem:[(128, 128)] e os dois impulsos simétricos correspondentes à frequência fundamental de 8 ciclos em stem:[(128, 120)] e stem:[(128, 136)].
+
+* **O que mudou e por que isso aconteceu:** A diferença fundamental está na **representação numérica dos dados**. Enquanto a imagem PNG sofreu quantização discreta para inteiros de 8 bits (`uchar`), o arquivo YAML preserva os valores contínuos originais da função seno em ponto flutuante de 32 bits (`float`). Sem o erro de arredondamento da quantização, o sinal mantém sua forma senoidal pura, fazendo com que a DFT discreta coincida exatamente com a solução analítica teórica.
+
+.Espectro de magnitude calculado a partir da matriz em ponto flutuante (`senoide-256.yml`)
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Espectro de Magnitude PNG (Com Harmônicos)
+image::dft/espectro_magnitude_png.png[Espectro PNG, width=300]
+^| .Espectro de Magnitude YAML (Ideal / Teórico)
+image::dft/espectro_magnitude_yml.png[Espectro YAML, width=300]
+|===
+====

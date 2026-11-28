@@ -1,0 +1,183 @@
+[[cap17]]
+== Capítulo 17: Filtragem no Domínio da Frequência (Filtro Homomórfico)
+
+.Clique para expandir os exercícios do Capítulo 17
+[%collapsible]
+====
+=== Exercício 1: Correção de Iluminação Irregular com Filtro Homomórfico (`dftfilter.cpp`)
+
+.Descrição do Problema
+Utilizando o programa `dftfilter.cpp` como referência, implementar um filtro homomórfico para melhorar imagens em tons de cinza com iluminação irregular, ajustando os parâmetros do filtro para corrigir a iluminação da cena da melhor forma possível.
+
+.Solução Proposta
+. Modelar a imagem de entrada como o produto entre iluminação e reflectância, stem:[f(x,y) = i(x,y)\cdot r(x,y)], e aplicar o logaritmo natural para separar aditivamente as componentes: stem:[\ln(1 + f(x,y)) \approx \ln i(x,y) + \ln r(x,y)].
+. Expandir a imagem para o tamanho ótimo da DFT (`cv::getOptimalDFTSize()`), calcular a transformada direta (`cv::dft()`) e centralizar o espectro (`swapQuadrants()`).
+. Construir uma máscara gaussiana passa-alta homomórfica no domínio da frequência:
++
+[stem]
+++++
+H(u,v) = (\gamma_H - \gamma_L)\left[1 - \exp\left(-c\left(\frac{D(u,v)}{D_0}\right)^2\right)\right] + \gamma_L
+++++
+. Multiplicar o espectro pela função de transferência via `cv::mulSpectrums()`, retornar os quadrantes, aplicar a DFT inversa (`cv::idft()`) e calcular a exponencial (`cv::exp()`) para retornar ao domínio espacial.
+. Disponibilizar *trackbars* interativas para ajuste em tempo real de stem:[\gamma_L], stem:[\gamma_H], stem:[c] e stem:[D_0], permitindo salvar o resultado final.
+
+.Código Fonte (`dftfilter.cpp`)
+[source,cpp]
+----
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <opencv2/opencv.hpp>
+#include <vector>
+
+int gammaL_slider = 25;
+int gammaH_slider = 200;
+int c_slider = 10;
+int d0_slider = 30;
+
+cv::Mat image, padded, complexImage, result;
+
+void swapQuadrants(cv::Mat& image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols & -2, image.rows & -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+void makeHomomorphicFilter(const cv::Mat& img, cv::Mat& filter, float gammaL,
+                           float gammaH, float c, float d0) {
+  cv::Mat_<float> filter2D(img.rows, img.cols);
+  int centerX = img.cols / 2;
+  int centerY = img.rows / 2;
+
+  float d0_sq = (d0 > 0.0f) ? (d0 * d0) : 1.0f;
+
+  for (int i = 0; i < img.rows; i++) {
+    for (int j = 0; j < img.cols; j++) {
+      float d_sq = std::pow(i - centerY, 2) + std::pow(j - centerX, 2);
+      float exponent = -c * (d_sq / d0_sq);
+      filter2D.at<float>(i, j) =
+          (gammaH - gammaL) * (1.0f - std::exp(exponent)) + gammaL;
+    }
+  }
+
+  cv::Mat planes[] = {cv::Mat_<float>(filter2D),
+                      cv::Mat::zeros(filter2D.size(), CV_32F)};
+  cv::merge(planes, 2, filter);
+}
+
+void applyFilter(int, void*) {
+  float gammaL = gammaL_slider / 100.0f;
+  float gammaH = gammaH_slider / 100.0f;
+  float c = std::max(0.1f, c_slider / 10.0f);
+  float d0 = std::max(1.0f, static_cast<float>(d0_slider));
+
+  cv::Mat filter, filteredSpectrum;
+  makeHomomorphicFilter(complexImage, filter, gammaL, gammaH, c, d0);
+  cv::mulSpectrums(complexImage, filter, filteredSpectrum, 0);
+
+  swapQuadrants(filteredSpectrum);
+  cv::idft(filteredSpectrum, filteredSpectrum,
+           cv::DFT_SCALE | cv::DFT_REAL_OUTPUT);
+
+  cv::Rect roi(0, 0, image.cols, image.rows);
+  cv::Mat logResult = filteredSpectrum(roi);
+
+  cv::exp(logResult, result);
+  result -= 1.0f;
+
+  cv::normalize(result, result, 0, 1, cv::NORM_MINMAX);
+
+  cv::imshow("Filtro Homomorfico", result);
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::cout << "Uso: " << argv[0] << " <caminho_imagem>" << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout << "Erro abrindo imagem: " << argv[1] << std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  cv::Mat floatImage;
+  padded.convertTo(floatImage, CV_32F);
+  floatImage += 1.0f;
+  cv::log(floatImage, floatImage);
+
+  std::vector<cv::Mat> planos;
+  planos.push_back(floatImage);
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::imshow("Original (Mal Iluminada)", image);
+  cv::namedWindow("Filtro Homomorfico", cv::WINDOW_AUTOSIZE);
+
+  cv::createTrackbar("Gamma L (x100)", "Filtro Homomorfico", &gammaL_slider,
+                     100, applyFilter);
+  cv::createTrackbar("Gamma H (x100)", "Filtro Homomorfico", &gammaH_slider,
+                     500, applyFilter);
+  cv::createTrackbar("c (x10)", "Filtro Homomorfico", &c_slider, 100,
+                     applyFilter);
+  cv::createTrackbar("D0 (Corte)", "Filtro Homomorfico", &d0_slider, 200,
+                     applyFilter);
+
+  applyFilter(0, nullptr);
+
+  while (true) {
+    char key = static_cast<char>(cv::waitKey(0));
+    if (key == 27) {
+      break;
+    } else if (key == 's' || key == 'S') {
+      cv::Mat out;
+      result.convertTo(out, CV_8U, 255.0);
+      cv::imwrite("homomorphic-result.png", out);
+    }
+  }
+
+  return EXIT_SUCCESS;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Nos testes com a imagem `sementes1.png`, observa-se um gradiente de iluminação não uniforme, com escurecimento acentuado nas bordas e cantos e maior luminosidade na região central do fundo[cite: 17]. Ao aplicar o filtro homomórfico com os parâmetros ajustados na interface interativa (`Gamma L = 0,56`, `Gamma H = 2,32`, `c = 5,3` e `D0 = 59`), o gradiente de iluminação do fundo é suavizado e os detalhes internos das sementes ficam mais evidentes.
+
+Por outro lado, o valor elevado de `Gamma H = 2,32` combinado com a frequência de corte `D0 = 59` realça fortemente as transições abruptas de intensidade entre as sementes escuras e o fundo, produzindo halos claros visíveis ao redor do contorno de cada semente[cite: 16]. Esse comportamento evidencia o compromisso típico do filtro homomórfico entre uniformização da iluminação, realce de microtexturas e surgimento de artefatos de borda (*halos*) quando o ganho de alta frequência é alto.
+
+.Comparação entre a imagem com iluminação irregular e o resultado do filtro homomórfico
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Imagem Original com Iluminação Irregular (`sementes1.png`)
+image::Filtro_freq/sementes1.png[Imagem Original sementes1.png, width=320]
+^| .Ajuste Interativo e Resultado (`Filtro.png` — stem:[\gamma_L = 0,56], stem:[\gamma_H = 2,32], stem:[c = 5,3], stem:[D_0 = 59])
+image::Filtro_freq/Filtro.png[Resultado Filtro Homomorfico, width=320]
+|===
+====

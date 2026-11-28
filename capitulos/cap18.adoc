@@ -1,0 +1,135 @@
+[[cap18]]
+== Capítulo 18: Limiarização
+
+.Clique para expandir os exercícios do Capítulo 18
+[%collapsible]
+====
+=== Exercício 1: Limiarização de Otsu em Imagem com Iluminação Não Uniforme (`threshold.cpp`)
+
+.Descrição do Problema
+Utilizando o programa `threshold.cpp` como referência, aplicar a limiarização de Otsu na imagem `sementes2.png` e analisar o resultado obtido frente à iluminação irregular da cena.
+
+.Solução Proposta
+. Carregar a imagem de entrada em tons de cinza (`cv::IMREAD_GRAYSCALE`).
+. Aplicar o método de limiarização global de Otsu (`cv::THRESH_BINARY | cv::THRESH_OTSU`) para determinar automaticamente o limiar que maximiza a variância interclasses.
+. Exibir a imagem original e a imagem segmentada, salvando o resultado em disco (`otsu.png`).
+
+.Código Fonte (`threshold.cpp`)
+[source,cpp]
+----
+#include <iostream>
+#include <opencv2/opencv.hpp>
+
+int main(int argc, char** argv) {
+  cv::Mat image, image1;
+
+  image = imread(argv[1], cv::IMREAD_GRAYSCALE);
+
+  if (!image.data) {
+    std::cout << "imagem nao carregou corretamente\n";
+    return (-1);
+  }
+
+  cv::threshold(image, image1, 1, 255, cv::THRESH_BINARY + cv::THRESH_OTSU);
+
+  cv::imshow("original", image);
+  cv::imshow("otsu", image1);
+  cv::imwrite("otsu.png", image1);
+
+  cv::waitKey();
+  return 0;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Na imagem `sementes2.png`, o fundo apresenta um gradiente claro de iluminação, variando de tons mais escuros na região superior esquerda até tons mais claros na região inferior direita. Como o método de Otsu calcula um único limiar global para toda a imagem, pixels pertencentes ao fundo escuro na parte superior/esquerda possuem intensidade próxima ou inferior à das sementes em regiões mais iluminadas, fazendo com que parte do fundo seja classificada como objeto (preto) e comprometendo a segmentação isolada das sementes.
+
+.Limiarização de Otsu direta em `sementes2.png`
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Imagem Original (`sementes2.png`)
+image::limiarizacao/sementes2.png[Imagem Original sementes2.png, width=320]
+^| .Resultado do Otsu Direto (`otsu.png`)
+image::limiarizacao/otsu_direto.png[Otsu Direto, width=320]
+|===
+
+---
+
+=== Exercício 2: Correção de Iluminação com Filtro Gaussiano e Limiarização (`threshold_corrigido.cpp`)
+
+.Descrição do Problema
+Modificar o programa `threshold.cpp` para realizar a limiarização de `sementes2.png` de forma correta mediante a correção da iluminação da cena, combinando a imagem original com uma versão suavizada por filtro Gaussiano e explicando como essa combinação corrige a iluminação.
+
+.Solução Proposta
+. Estimar a componente de iluminação lenta do fundo aplicando um filtro Gaussiano de máscara ampla (`cv::GaussianBlur()` com kernel grande em relação às sementes, e.g., `121x121`).
+. Combinar a imagem original stem:[I] com a estimativa de fundo stem:[G] em ponto flutuante por divisão normalizada (*flat-field correction*), stem:[I_{corr} = \frac{I}{G + \epsilon} \times 255], ou por subtração com compensação de nível médio, homogeneizando o brilho do fundo.
+. Converter a imagem corrigida de volta para 8 bits (`CV_8U`) e aplicar a limiarização de Otsu (`cv::threshold()` com `THRESH_BINARY | THRESH_OTSU`).
+. Salvar as imagens intermediárias e o resultado final para comparação.
+
+.Código Fonte (`threshold_corrigido.cpp`)
+[source,cpp]
+----
+#include <iostream>
+#include <opencv2/opencv.hpp>
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::cout << "Uso: " << argv[0] << " <caminho_imagem>\n";
+    return -1;
+  }
+
+  cv::Mat image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout << "Imagem nao carregou corretamente\n";
+    return -1;
+  }
+
+  cv::Mat otsuDireto;
+  cv::threshold(image, otsuDireto, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
+
+  cv::Mat fundoGaussiano;
+  cv::GaussianBlur(image, fundoGaussiano, cv::Size(121, 121), 0);
+
+  cv::Mat imgFloat, fundoFloat, corrigidaFloat, imgCorrigida;
+  image.convertTo(imgFloat, CV_32F);
+  fundoGaussiano.convertTo(fundoFloat, CV_32F);
+
+  cv::divide(imgFloat, fundoFloat + 1e-5f, corrigidaFloat, 255.0);
+  corrigidaFloat.convertTo(imgCorrigida, CV_8U);
+
+  cv::Mat otsuCorrigido;
+  cv::threshold(imgCorrigida, otsuCorrigido, 0, 255,
+                cv::THRESH_BINARY | cv::THRESH_OTSU);
+
+  cv::imwrite("otsu_direto.png", otsuDireto);
+  cv::imwrite("fundo_gaussiano.png", fundoGaussiano);
+  cv::imwrite("iluminacao_corrigida.png", imgCorrigida);
+  cv::imwrite("otsu_corrigido.png", otsuCorrigido);
+
+  cv::imshow("1. Original", image);
+  cv::imshow("2. Otsu Direto", otsuDireto);
+  cv::imshow("3. Fundo Estimado (Gaussiano)", fundoGaussiano);
+  cv::imshow("4. Iluminacao Corrigida", imgCorrigida);
+  cv::imshow("5. Otsu Corrigido", otsuCorrigido);
+
+  cv::waitKey();
+  return 0;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Como a iluminação do fundo varia suavemente pelo espaço enquanto as sementes correspondem a regiões localizadas de alta frequência espacial (bordas e estruturas pequenas), um filtro Gaussiano de grande abertura atenua os detalhes das sementes e captura principalmente a tendência global de iluminação stem:[G(x,y)].
+
+Ao combinar a imagem original com stem:[G(x,y)] — seja por **divisão** (modelando stem:[I(x,y) \approx G(x,y) \cdot R(x,y)], de modo que stem:[I/G] isola a reflectância stem:[R(x,y)] com fundo uniforme) ou por **subtração** (compensando variações aditivas de intensidade e deslocando o nível de cinza para uma faixa central uniforme) — o gradiente de iluminação é removido. Com o fundo uniformizado, o histograma bimodal torna-se bem definido e o limiar de Otsu passa a separar com precisão as sementes do fundo.
+
+.Etapas da correção de iluminação e segmentação final
+[cols="a,a", frame=none, grid=none]
+|===
+^| .Imagem com Iluminação Corrigida (`iluminacao_corrigida.png`)
+image::limiarizacao/iluminacao_corrigida.png[Iluminacao Corrigida, width=320]
+^| .Limiarização de Otsu Após Correção (`otsu_corrigido.png`)
+image::limiarizacao/otsu_corrigido.png[Otsu Corrigido, width=320]
+|===
+====

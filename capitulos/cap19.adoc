@@ -1,0 +1,149 @@
+[[cap19]]
+== Capítulo 19: Detecção de Bordas com o Algoritmo de Canny e Pontilhismo
+
+.Clique para expandir os exercícios do Capítulo 19
+[%collapsible]
+====
+=== Exercício 1: Pontilhismo Refinado com Detector de Bordas de Canny (`cannypoints.cpp`)
+
+.Descrição do Problema
+Utilizando os programas `canny.cpp` e `pontilhismo.cpp` como referência, implementar o programa `cannypoints.cpp` para combinar a técnica artística de pontilhismo com as bordas detectadas pelo algoritmo de Canny, aumentando progressivamente os limiares do detector e desenhando círculos cada vez menores sobre os pixels de borda encontrados em uma imagem escolhida.
+
+.Solução Proposta
+. Carregar a imagem de referência em cores (`cv::IMREAD_COLOR`) para extração das tonalidades originais e gerar uma cópia em tons de cinza (`cv::cvtColor()` com `cv::COLOR_BGR2GRAY`) para o detector de bordas de Canny.
+. Construir a camada base da pintura pontilhista percorrendo uma grade espaçada (`STEP = 5`) com perturbação aleatória (*jitter*), embaralhando as coordenadas com `std::shuffle()` e desenhando círculos grandes (`RAIO_BASE = 5`) preenchidos com a cor original de cada pixel.
+. Realizar múltiplas passagens do detector de bordas de Canny (`cv::Canny()`) elevando progressivamente os limiares inferior e superior (stem:[T_1 \in \{40, 80, 120, 160\}] e stem:[T_2 = 3 T_1]), reduzindo proporcionalmente o raio dos círculos desenhados (`4 -> 3 -> 2 -> 1` pixel).
+. Coletar e embaralhar as coordenadas dos pixels classificados como borda em cada escala, desenhando os círculos menores sobre a tela para recuperar a nitidez dos contornos sem perder a estética pontilhista.
+. Salvar tanto a imagem pontilhista básica (`pontilhismo_basico.png`) quanto o resultado final refinado (`cannypoints_resultado.png`) para análise comparativa.
+
+.Código Fonte (`cannypoints.cpp`)
+[source,cpp]
+----
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <iostream>
+#include <numeric>
+#include <opencv2/opencv.hpp>
+#include <random>
+#include <vector>
+
+#define STEP 5
+#define JITTER 3
+#define RAIO_BASE 5
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::cout << "Uso: " << argv[0] << " <caminho_imagem>\n";
+    return -1;
+  }
+
+  cv::Mat image = cv::imread(argv[1], cv::IMREAD_COLOR);
+  if (image.empty()) {
+    std::cout << "Erro ao abrir ou encontrar a imagem: " << argv[1] << std::endl;
+    return -1;
+  }
+
+  cv::Mat grayImage;
+  cv::cvtColor(image, grayImage, cv::COLOR_BGR2GRAY);
+
+  int width = image.cols;
+  int height = image.rows;
+
+  unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
+  std::default_random_engine rng(seed);
+  std::srand(static_cast<unsigned>(std::time(nullptr)));
+
+  // Etapa 1: Imagem pontilhista basica com pontos grandes
+  std::vector<int> xrange(height / STEP);
+  std::vector<int> yrange(width / STEP);
+
+  std::iota(xrange.begin(), xrange.end(), 0);
+  std::iota(yrange.begin(), yrange.end(), 0);
+
+  for (size_t i = 0; i < xrange.size(); i++) {
+    xrange[i] = xrange[i] * STEP + STEP / 2;
+  }
+  for (size_t i = 0; i < yrange.size(); i++) {
+    yrange[i] = yrange[i] * STEP + STEP / 2;
+  }
+
+  cv::Mat points(height, width, CV_8UC3, cv::Scalar(255, 255, 255));
+
+  std::shuffle(xrange.begin(), xrange.end(), rng);
+  for (int i : xrange) {
+    std::shuffle(yrange.begin(), yrange.end(), rng);
+    for (int j : yrange) {
+      int x = i + std::rand() % (2 * JITTER) - JITTER + 1;
+      int y = j + std::rand() % (2 * JITTER) - JITTER + 1;
+
+      x = std::clamp(x, 0, height - 1);
+      y = std::clamp(y, 0, width - 1);
+
+      cv::Vec3b color = image.at<cv::Vec3b>(x, y);
+      cv::circle(points, cv::Point(y, x), RAIO_BASE,
+                 cv::Scalar(color[0], color[1], color[2]), cv::FILLED,
+                 cv::LINE_AA);
+    }
+  }
+
+  cv::imwrite("pontilhismo_basico.png", points);
+
+  // Etapa 2: Refinamento das bordas com Canny em multiplos limiares
+  std::vector<int> thresholds = {40, 80, 120, 160};
+  std::vector<int> radii = {4, 3, 2, 1};
+
+  for (size_t step = 0; step < thresholds.size(); step++) {
+    int lowThresh = thresholds[step];
+    int highThresh = 3 * lowThresh;
+    int radius = radii[step];
+
+    cv::Mat border;
+    cv::Canny(grayImage, border, lowThresh, highThresh);
+
+    std::vector<cv::Point> edgePoints;
+    for (int i = 0; i < height; i++) {
+      for (int j = 0; j < width; j++) {
+        if (border.at<uchar>(i, j) == 255) {
+          edgePoints.emplace_back(j, i);
+        }
+      }
+    }
+
+    std::shuffle(edgePoints.begin(), edgePoints.end(), rng);
+
+    for (const auto& pt : edgePoints) {
+      cv::Vec3b color = image.at<cv::Vec3b>(pt.y, pt.x);
+      cv::circle(points, pt, radius, cv::Scalar(color[0], color[1], color[2]),
+                 cv::FILLED, cv::LINE_AA);
+    }
+  }
+
+  cv::imwrite("cannypoints_resultado.png", points);
+
+  cv::imshow("1. Original", image);
+  cv::imshow("2. Pontilhismo + Canny", points);
+
+  cv::waitKey();
+  return 0;
+}
+----
+
+.Resultados Obtidos e Análise
+
+Na primeira etapa (`pontilhismo_basico.png`), a aplicação exclusiva de círculos de raio fixo e elevado (`RAIO_BASE = 5`) cobre toda a tela com pinceladas amplas, porém borra os contornos e elimina detalhes finos dos objetos da cena.
+
+Com a sobreposição iterativa das camadas guiadas pelo algoritmo de Canny (`cannypoints_resultado.png`), os limiares mais baixos (`40/120` e `80/240`) preenchem as regiões de transição com pontos intermediários, enquanto os limiares mais altos (`120/360` e `160/480`) isolam apenas as bordas mais fortes da imagem e aplicam círculos de raio reduzido (`2` e `1` pixel). O embaralhamento prévio dos pontos de borda evita o aspecto de linhas contínuas artificiais, preservando a textura orgânica do pontilhismo enquanto restaura a definição estrutural e a legibilidade visual da imagem original.
+
+.Comparação entre a imagem original, o pontilhismo básico e o refinamento com Canny
+[cols="a,a,a", frame=none, grid=none]
+|===
+^| .Imagem Original (`Foto-rosto.jpeg`)
+image::canny/Foto-rosto.jpeg[Imagem Original Foto-rosto.jpeg, width=250]
+^| .Pontilhismo Básico (`pontilhismo_basico.png`)
+image::canny/pontilhismo_basico.png[Pontilhismo Basico, width=250]
+^| .Pontilhismo + Canny (`cannypoints_resultado.png`)
+image::canny/cannypoints_resultado.png[Pontilhismo com Canny, width=250]
+|===
+====
