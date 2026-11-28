@@ -49,9 +49,9 @@ Na imagem `sementes2.png`, o fundo apresenta um gradiente claro de iluminação,
 [cols="a,a", frame=none, grid=none]
 |===
 ^| .Imagem Original (`sementes2.png`)
-image::limiarizacao/sementes2.png[Imagem Original sementes2.png, width=320]
+image::Limiarizacao/sementes2.png[Imagem Original sementes2.png, width=320]
 ^| .Resultado do Otsu Direto (`otsu.png`)
-image::limiarizacao/otsu_direto.png[Otsu Direto, width=320]
+image::Limiarizacao/otsu_direto.png[Otsu Direto, width=320]
 |===
 
 ---
@@ -128,8 +128,8 @@ Ao combinar a imagem original com stem:[G(x,y)] — seja por **divisão** (model
 [cols="a,a", frame=none, grid=none]
 |===
 ^| .Imagem com Iluminação Corrigida (`iluminacao_corrigida.png`)
-image::limiarizacao/iluminacao_corrigida.png[Iluminacao Corrigida, width=320]
+image::Limiarizacao/iluminacao_corrigida.png[Iluminacao Corrigida, width=320]
 ^| .Limiarização de Otsu Após Correção (`otsu_corrigido.png`)
-image::limiarizacao/otsu_corrigido.png[Otsu Corrigido, width=320]
+image::Limiarizacao/otsu_corrigido.png[Otsu Corrigido, width=320]
 |===
 ====
