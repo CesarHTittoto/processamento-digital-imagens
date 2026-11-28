@@ -169,6 +169,15 @@ hr {
 <li><a href="#cap15">14. Capítulo 15: Filtragem no Domínio do Espaço II (Efeito Tilt-Shift)</a></li>
 </ul>
 </li>
+<li><a href="#_segunda_unidade">Segunda Unidade</a>
+<ul class="sectlevel1">
+<li><a href="#cap16">15. Capítulo 16: A Transformada Discreta de Fourier (DFT)</a></li>
+<li><a href="#cap17">16. Capítulo 17: Filtragem no Domínio da Frequência (Filtro Homomórfico)</a></li>
+<li><a href="#cap18">17. Capítulo 18: Limiarização</a></li>
+<li><a href="#cap19">18. Capítulo 19: Detecção de Bordas com o Algoritmo de Canny e Pontilhismo</a></li>
+<li><a href="#cap20">19. Capítulo 20: Quantização Vetorial com K-Means</a></li>
+</ul>
+</li>
 </ul>
 </div>
 </div>
@@ -2795,10 +2804,1071 @@ Your browser does not support the video tag.
 </details>
 </div>
 </div>
+<h1 id="_segunda_unidade" class="sect0">Segunda Unidade</h1>
+<div class="sect1">
+<h2 id="cap16">15. Capítulo 16: A Transformada Discreta de Fourier (DFT)</h2>
+<div class="sectionbody">
+<details>
+<summary class="title">Clique para expandir os exercícios do Capítulo 16</summary>
+<div class="content">
+<div class="paragraph">
+<p>=== Exercício 1: Espectro de Magnitude da Imagem Senoidal PNG (<code>dft.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Utilizando o programa <code>dft.cpp</code> como referência, calcular e apresentar o espectro de magnitude da imagem <code>senoidal256.png</code> ($256 \times 256$ pixels, contendo uma senoide horizontal de 8 períodos), comparando o resultado obtido com o valor teórico esperado para a Transformada de Fourier de uma função senoidal.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Carregar a imagem em tons de cinza (<code>cv::IMREAD_GRAYSCALE</code>) e expandir suas dimensões para o tamanho ótimo de cálculo da DFT (<code>cv::getOptimalDFTSize()</code>).</p>
+</li>
+<li>
+<p>Montar a matriz complexa de dois canais (parte real contendo os pixels da imagem e parte imaginária nula) e aplicar <code>cv::dft()</code>.</p>
+</li>
+<li>
+<p>Rearranjar os quadrantes da transformada (<code>swapQuadrants()</code>) para deslocar a componente de frequência zero (nível DC) para o centro da imagem.</p>
+</li>
+<li>
+<p>Calcular a magnitude espectral, aplicar compressão de faixa dinâmica via escala logarítmica e normalizar para o intervalo <code>[0, 1]</code>:</p>
+<div class="stemblock">
+<div class="content">
+\[M(u,v) = \log\left(1 + \sqrt{\text{Re}(F(u,v))^2 + \text{Im}(F(u,v))^2}\right)\]
+</div>
+</div>
+</li>
+<li>
+<p>Salvar o espectro de magnitude e o espectro de fase em disco para análise.</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>dft.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;vector&gt;
+
+void swapQuadrants(cv::Mat&amp; image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols &amp; -2, image.rows &amp; -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+int main(int argc, char** argv) {
+  cv::Mat image, padded, complexImage;
+  std::vector&lt;cv::Mat&gt; planos;
+
+  if (argc &lt; 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;caminho_imagem&gt;" &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout &lt;&lt; "Erro abrindo imagem " &lt;&lt; argv[1] &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  planos.push_back(cv::Mat_&lt;float&gt;(padded));
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::split(complexImage, planos);
+
+  cv::Mat magn, fase;
+  cv::cartToPolar(planos[0], planos[1], magn, fase, false);
+  cv::normalize(fase, fase, 0, 1, cv::NORM_MINMAX);
+
+  cv::magnitude(planos[0], planos[1], magn);
+  magn += cv::Scalar::all(1);
+  cv::log(magn, magn);
+  cv::normalize(magn, magn, 0, 1, cv::NORM_MINMAX);
+
+  cv::Mat magn_out, fase_out;
+  magn.convertTo(magn_out, CV_8U, 255.0);
+  fase.convertTo(fase_out, CV_8U, 255.0);
+  cv::imwrite("espectro_magnitude_png.png", magn_out);
+  cv::imwrite("espectro_fase_png.png", fase_out);
+
+  cv::imshow("Imagem", image);
+  cv::imshow("Espectro de magnitude (PNG)", magn);
+  cv::imshow("Espectro de fase (PNG)", fase);
+
+  cv::waitKey();
+  return EXIT_SUCCESS;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Teoricamente, a Transformada de Fourier de uma senoide pura com deslocamento médio (nível DC) \(f(x,y) = A + B\sin(2\pi u_0 x)\) consiste estritamente em <strong>três impulsos (deltas de Dirac)</strong> alinhados no eixo horizontal das frequências: um impulso central na origem \((0,0)\) correspondente ao nível médio \(A\), e dois impulsos simétricos em \((-u_0, 0)\) e \((+u_0, 0)\) (neste caso, deslocados 8 pixels à esquerda e à direita do centro).</p>
+</div>
+<div class="paragraph">
+<p>No espectro obtido a partir da imagem <code>senoidal256.png</code>, observa-se a presença dos três picos principais esperados na linha central horizontal, porém acompanhados de <strong>vários picos espúrios (harmônicos secundários)</strong> espalhados ao longo do eixo horizontal. Esse desvio em relação ao modelo teórico ocorre porque o formato PNG armazena os pixels como inteiros sem sinal de 8 bits (<code>uint8</code>, valores entre 0 e 255). O arredondamento contínuo da função seno para valores inteiros introduz ruído de quantização periódico, criando distorções não lineares que geram componentes de alta frequência no domínio de Fourier.</p>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 12. Comparação entre a imagem senoidal PNG e seu espectro de magnitude</caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="dft/senoidal256.png" alt="Imagem Senoidal PNG" width="300">
+</div>
+<div class="title">Figure 7. Imagem Original (<code>senoidal256.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="dft/espectro_magnitude_png.png" alt="Espectro Magnitude PNG" width="300">
+</div>
+<div class="title">Figure 8. Espectro de Magnitude (<code>espectro_magnitude_png.png</code>)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<div class="paragraph">
+<p>=== Exercício 2: Espectro de Magnitude via Arquivo YAML em Ponto Flutuante (<code>dft_yml.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Adaptar o programa <code>dft.cpp</code> utilizando a classe <code>cv::FileStorage</code> para carregar a matriz da imagem senoidal armazenada em precisão de ponto flutuante no arquivo <code>senoide-256.yml</code>, comparando o novo espectro gerado com o resultado anterior e com o modelo teórico.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Abrir o arquivo <code>senoide-256.yml</code> em modo de leitura (<code>cv::FileStorage::READ</code>) e extrair a matriz armazenada na chave <code>"mat"</code> diretamente no formato <code>CV_32F</code>.</p>
+</li>
+<li>
+<p>Aplicar o preenchimento de bordas (<code>cv::copyMakeBorder</code>), montar a estrutura complexa e calcular a DFT seguida do deslocamento de quadrantes (<code>swapQuadrants()</code>).</p>
+</li>
+<li>
+<p>Calcular o logaritmo da magnitude espectral, normalizar a saída e salvar a imagem resultante (<code>espectro_magnitude_yml.png</code>).</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>dft_yml.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;vector&gt;
+
+void swapQuadrants(cv::Mat&amp; image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols &amp; -2, image.rows &amp; -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+int main(int argc, char** argv) {
+  cv::Mat image, padded, complexImage;
+  std::vector&lt;cv::Mat&gt; planos;
+
+  if (argc &lt; 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;caminho_arquivo_yml&gt;" &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  cv::FileStorage fs(argv[1], cv::FileStorage::READ);
+  if (!fs.isOpened()) {
+    std::cout &lt;&lt; "Erro abrindo arquivo YAML: " &lt;&lt; argv[1] &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  fs["mat"] &gt;&gt; image;
+  fs.release();
+
+  if (image.empty()) {
+    std::cout &lt;&lt; "Matriz vazia ou chave 'mat' nao encontrada no YAML." &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  cv::Mat realPlane;
+  padded.convertTo(realPlane, CV_32F);
+  planos.push_back(realPlane);
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::split(complexImage, planos);
+
+  cv::Mat magn;
+  cv::magnitude(planos[0], planos[1], magn);
+  magn += cv::Scalar::all(1);
+  cv::log(magn, magn);
+  cv::normalize(magn, magn, 0, 1, cv::NORM_MINMAX);
+
+  cv::Mat image_display, magn_out;
+  cv::normalize(image, image_display, 0, 1, cv::NORM_MINMAX);
+  magn.convertTo(magn_out, CV_8U, 255.0);
+  cv::imwrite("espectro_magnitude_yml.png", magn_out);
+
+  cv::imshow("Imagem (YAML)", image_display);
+  cv::imshow("Espectro de magnitude (YAML)", magn);
+
+  cv::waitKey();
+  return EXIT_SUCCESS;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Ao processar a matriz proveniente do arquivo <code>senoide-256.yml</code>, todos os harmônicos espúrios horizontais desaparecem completamente. O espectro resultante exibe um fundo totalmente preto contendo <strong>unicamente três pontos brancos nítidos</strong> no centro horizontal: o impulso da componente DC no centro exato \((128, 128)\) e os dois impulsos simétricos correspondentes à frequência fundamental de 8 ciclos em \((128, 120)\) e \((128, 136)\).</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>O que mudou e por que isso aconteceu:</strong> A diferença fundamental está na <strong>representação numérica dos dados</strong>. Enquanto a imagem PNG sofreu quantização discreta para inteiros de 8 bits (<code>uchar</code>), o arquivo YAML preserva os valores contínuos originais da função seno em ponto flutuante de 32 bits (<code>float</code>). Sem o erro de arredondamento da quantização, o sinal mantém sua forma senoidal pura, fazendo com que a DFT discreta coincida exatamente com a solução analítica teórica.</p>
+</li>
+</ul>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 13. Espectro de magnitude calculado a partir da matriz em ponto flutuante (<code>senoide-256.yml</code>)</caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="dft/espectro_magnitude_png.png" alt="Espectro PNG" width="300">
+</div>
+<div class="title">Figure 9. Espectro de Magnitude PNG (Com Harmônicos)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="dft/espectro_magnitude_yml.png" alt="Espectro YAML" width="300">
+</div>
+<div class="title">Figure 10. Espectro de Magnitude YAML (Ideal / Teórico)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</div>
+</div>
+<div class="sect1">
+<h2 id="cap17">16. Capítulo 17: Filtragem no Domínio da Frequência (Filtro Homomórfico)</h2>
+<div class="sectionbody">
+<details>
+<summary class="title">Clique para expandir os exercícios do Capítulo 17</summary>
+<div class="content">
+<div class="paragraph">
+<p>=== Exercício 1: Correção de Iluminação Irregular com Filtro Homomórfico (<code>dftfilter.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Utilizando o programa <code>dftfilter.cpp</code> como referência, implementar um filtro homomórfico para melhorar imagens em tons de cinza com iluminação irregular, ajustando os parâmetros do filtro para corrigir a iluminação da cena da melhor forma possível.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Modelar a imagem de entrada como o produto entre iluminação e reflectância, \(f(x,y) = i(x,y)\cdot r(x,y)\), e aplicar o logaritmo natural para separar aditivamente as componentes: \(\ln(1 + f(x,y)) \approx \ln i(x,y) + \ln r(x,y)\).</p>
+</li>
+<li>
+<p>Expandir a imagem para o tamanho ótimo da DFT (<code>cv::getOptimalDFTSize()</code>), calcular a transformada direta (<code>cv::dft()</code>) e centralizar o espectro (<code>swapQuadrants()</code>).</p>
+</li>
+<li>
+<p>Construir uma máscara gaussiana passa-alta homomórfica no domínio da frequência:</p>
+<div class="stemblock">
+<div class="content">
+\[H(u,v) = (\gamma_H - \gamma_L)\left[1 - \exp\left(-c\left(\frac{D(u,v)}{D_0}\right)^2\right)\right] + \gamma_L\]
+</div>
+</div>
+</li>
+<li>
+<p>Multiplicar o espectro pela função de transferência via <code>cv::mulSpectrums()</code>, retornar os quadrantes, aplicar a DFT inversa (<code>cv::idft()</code>) e calcular a exponencial (<code>cv::exp()</code>) para retornar ao domínio espacial.</p>
+</li>
+<li>
+<p>Disponibilizar <strong>trackbars</strong> interativas para ajuste em tempo real de \(\gamma_L\), \(\gamma_H\), \(c\) e \(D_0\), permitindo salvar o resultado final.</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>dftfilter.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;algorithm&gt;
+#include &lt;cmath&gt;
+#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;vector&gt;
+
+int gammaL_slider = 25;
+int gammaH_slider = 200;
+int c_slider = 10;
+int d0_slider = 30;
+
+cv::Mat image, padded, complexImage, result;
+
+void swapQuadrants(cv::Mat&amp; image) {
+  cv::Mat tmp, A, B, C, D;
+
+  image = image(cv::Rect(0, 0, image.cols &amp; -2, image.rows &amp; -2));
+
+  int centerX = image.cols / 2;
+  int centerY = image.rows / 2;
+
+  A = image(cv::Rect(0, 0, centerX, centerY));
+  B = image(cv::Rect(centerX, 0, centerX, centerY));
+  C = image(cv::Rect(0, centerY, centerX, centerY));
+  D = image(cv::Rect(centerX, centerY, centerX, centerY));
+
+  A.copyTo(tmp);
+  D.copyTo(A);
+  tmp.copyTo(D);
+
+  C.copyTo(tmp);
+  B.copyTo(C);
+  tmp.copyTo(B);
+}
+
+void makeHomomorphicFilter(const cv::Mat&amp; img, cv::Mat&amp; filter, float gammaL,
+                           float gammaH, float c, float d0) {
+  cv::Mat_&lt;float&gt; filter2D(img.rows, img.cols);
+  int centerX = img.cols / 2;
+  int centerY = img.rows / 2;
+
+  float d0_sq = (d0 &gt; 0.0f) ? (d0 * d0) : 1.0f;
+
+  for (int i = 0; i &lt; img.rows; i++) {
+    for (int j = 0; j &lt; img.cols; j++) {
+      float d_sq = std::pow(i - centerY, 2) + std::pow(j - centerX, 2);
+      float exponent = -c * (d_sq / d0_sq);
+      filter2D.at&lt;float&gt;(i, j) =
+          (gammaH - gammaL) * (1.0f - std::exp(exponent)) + gammaL;
+    }
+  }
+
+  cv::Mat planes[] = {cv::Mat_&lt;float&gt;(filter2D),
+                      cv::Mat::zeros(filter2D.size(), CV_32F)};
+  cv::merge(planes, 2, filter);
+}
+
+void applyFilter(int, void*) {
+  float gammaL = gammaL_slider / 100.0f;
+  float gammaH = gammaH_slider / 100.0f;
+  float c = std::max(0.1f, c_slider / 10.0f);
+  float d0 = std::max(1.0f, static_cast&lt;float&gt;(d0_slider));
+
+  cv::Mat filter, filteredSpectrum;
+  makeHomomorphicFilter(complexImage, filter, gammaL, gammaH, c, d0);
+  cv::mulSpectrums(complexImage, filter, filteredSpectrum, 0);
+
+  swapQuadrants(filteredSpectrum);
+  cv::idft(filteredSpectrum, filteredSpectrum,
+           cv::DFT_SCALE | cv::DFT_REAL_OUTPUT);
+
+  cv::Rect roi(0, 0, image.cols, image.rows);
+  cv::Mat logResult = filteredSpectrum(roi);
+
+  cv::exp(logResult, result);
+  result -= 1.0f;
+
+  cv::normalize(result, result, 0, 1, cv::NORM_MINMAX);
+
+  cv::imshow("Filtro Homomorfico", result);
+}
+
+int main(int argc, char** argv) {
+  if (argc &lt; 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;caminho_imagem&gt;" &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout &lt;&lt; "Erro abrindo imagem: " &lt;&lt; argv[1] &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  int dft_M = cv::getOptimalDFTSize(image.rows);
+  int dft_N = cv::getOptimalDFTSize(image.cols);
+  cv::copyMakeBorder(image, padded, 0, dft_M - image.rows, 0,
+                     dft_N - image.cols, cv::BORDER_CONSTANT,
+                     cv::Scalar::all(0));
+
+  cv::Mat floatImage;
+  padded.convertTo(floatImage, CV_32F);
+  floatImage += 1.0f;
+  cv::log(floatImage, floatImage);
+
+  std::vector&lt;cv::Mat&gt; planos;
+  planos.push_back(floatImage);
+  planos.push_back(cv::Mat::zeros(padded.size(), CV_32F));
+  cv::merge(planos, complexImage);
+
+  cv::dft(complexImage, complexImage);
+  swapQuadrants(complexImage);
+
+  cv::imshow("Original (Mal Iluminada)", image);
+  cv::namedWindow("Filtro Homomorfico", cv::WINDOW_AUTOSIZE);
+
+  cv::createTrackbar("Gamma L (x100)", "Filtro Homomorfico", &amp;gammaL_slider,
+                     100, applyFilter);
+  cv::createTrackbar("Gamma H (x100)", "Filtro Homomorfico", &amp;gammaH_slider,
+                     500, applyFilter);
+  cv::createTrackbar("c (x10)", "Filtro Homomorfico", &amp;c_slider, 100,
+                     applyFilter);
+  cv::createTrackbar("D0 (Corte)", "Filtro Homomorfico", &amp;d0_slider, 200,
+                     applyFilter);
+
+  applyFilter(0, nullptr);
+
+  while (true) {
+    char key = static_cast&lt;char&gt;(cv::waitKey(0));
+    if (key == 27) {
+      break;
+    } else if (key == 's' || key == 'S') {
+      cv::Mat out;
+      result.convertTo(out, CV_8U, 255.0);
+      cv::imwrite("homomorphic-result.png", out);
+    }
+  }
+
+  return EXIT_SUCCESS;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Nos testes com a imagem <code>sementes1.png</code>, observa-se um gradiente de iluminação não uniforme, com escurecimento acentuado nas bordas e cantos e maior luminosidade na região central do fundo[cite: 17]. Ao aplicar o filtro homomórfico com os parâmetros ajustados na interface interativa (<code>Gamma L = 0,56</code>, <code>Gamma H = 2,32</code>, <code>c = 5,3</code> e <code>D0 = 59</code>), o gradiente de iluminação do fundo é suavizado e os detalhes internos das sementes ficam mais evidentes.</p>
+</div>
+<div class="paragraph">
+<p>Por outro lado, o valor elevado de <code>Gamma H = 2,32</code> combinado com a frequência de corte <code>D0 = 59</code> realça fortemente as transições abruptas de intensidade entre as sementes escuras e o fundo, produzindo halos claros visíveis ao redor do contorno de cada semente[cite: 16]. Esse comportamento evidencia o compromisso típico do filtro homomórfico entre uniformização da iluminação, realce de microtexturas e surgimento de artefatos de borda (<strong>halos</strong>) quando o ganho de alta frequência é alto.</p>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 14. Comparação entre a imagem com iluminação irregular e o resultado do filtro homomórfico</caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="Filtro_freq/sementes1.png" alt="Imagem Original sementes1.png" width="320">
+</div>
+<div class="title">Figure 11. Imagem Original com Iluminação Irregular (<code>sementes1.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="Filtro_freq/Filtro.png" alt="Resultado Filtro Homomorfico" width="320">
+</div>
+<div class="title">Figure 12. Ajuste Interativo e Resultado (<code>Filtro.png</code> — \(\gamma_L = 0,56\), \(\gamma_H = 2,32\), \(c = 5,3\), \(D_0 = 59\))</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</div>
+</div>
+<div class="sect1">
+<h2 id="cap18">17. Capítulo 18: Limiarização</h2>
+<div class="sectionbody">
+<details>
+<summary class="title">Clique para expandir os exercícios do Capítulo 18</summary>
+<div class="content">
+<div class="paragraph">
+<p>=== Exercício 1: Limiarização de Otsu em Imagem com Iluminação Não Uniforme (<code>threshold.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Utilizando o programa <code>threshold.cpp</code> como referência, aplicar a limiarização de Otsu na imagem <code>sementes2.png</code> e analisar o resultado obtido frente à iluminação irregular da cena.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Carregar a imagem de entrada em tons de cinza (<code>cv::IMREAD_GRAYSCALE</code>).</p>
+</li>
+<li>
+<p>Aplicar o método de limiarização global de Otsu (<code>cv::THRESH_BINARY | cv::THRESH_OTSU</code>) para determinar automaticamente o limiar que maximiza a variância interclasses.</p>
+</li>
+<li>
+<p>Exibir a imagem original e a imagem segmentada, salvando o resultado em disco (<code>otsu.png</code>).</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>threshold.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+
+int main(int argc, char** argv) {
+  cv::Mat image, image1;
+
+  image = imread(argv[1], cv::IMREAD_GRAYSCALE);
+
+  if (!image.data) {
+    std::cout &lt;&lt; "imagem nao carregou corretamente\n";
+    return (-1);
+  }
+
+  cv::threshold(image, image1, 1, 255, cv::THRESH_BINARY + cv::THRESH_OTSU);
+
+  cv::imshow("original", image);
+  cv::imshow("otsu", image1);
+  cv::imwrite("otsu.png", image1);
+
+  cv::waitKey();
+  return 0;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Na imagem <code>sementes2.png</code>, o fundo apresenta um gradiente claro de iluminação, variando de tons mais escuros na região superior esquerda até tons mais claros na região inferior direita. Como o método de Otsu calcula um único limiar global para toda a imagem, pixels pertencentes ao fundo escuro na parte superior/esquerda possuem intensidade próxima ou inferior à das sementes em regiões mais iluminadas, fazendo com que parte do fundo seja classificada como objeto (preto) e comprometendo a segmentação isolada das sementes.</p>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 15. Limiarização de Otsu direta em <code>sementes2.png</code></caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="limiarizacao/sementes2.png" alt="Imagem Original sementes2.png" width="320">
+</div>
+<div class="title">Figure 13. Imagem Original (<code>sementes2.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="limiarizacao/otsu_direto.png" alt="Otsu Direto" width="320">
+</div>
+<div class="title">Figure 14. Resultado do Otsu Direto (<code>otsu.png</code>)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<div class="paragraph">
+<p>=== Exercício 2: Correção de Iluminação com Filtro Gaussiano e Limiarização (<code>threshold_corrigido.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Modificar o programa <code>threshold.cpp</code> para realizar a limiarização de <code>sementes2.png</code> de forma correta mediante a correção da iluminação da cena, combinando a imagem original com uma versão suavizada por filtro Gaussiano e explicando como essa combinação corrige a iluminação.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Estimar a componente de iluminação lenta do fundo aplicando um filtro Gaussiano de máscara ampla (<code>cv::GaussianBlur()</code> com kernel grande em relação às sementes, e.g., <code>121x121</code>).</p>
+</li>
+<li>
+<p>Combinar a imagem original \(I\) com a estimativa de fundo \(G\) em ponto flutuante por divisão normalizada (<strong>flat-field correction</strong>), \(I_{corr} = \frac{I}{G + \epsilon} \times 255\), ou por subtração com compensação de nível médio, homogeneizando o brilho do fundo.</p>
+</li>
+<li>
+<p>Converter a imagem corrigida de volta para 8 bits (<code>CV_8U</code>) e aplicar a limiarização de Otsu (<code>cv::threshold()</code> com <code>THRESH_BINARY | THRESH_OTSU</code>).</p>
+</li>
+<li>
+<p>Salvar as imagens intermediárias e o resultado final para comparação.</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>threshold_corrigido.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+
+int main(int argc, char** argv) {
+  if (argc &lt; 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;caminho_imagem&gt;\n";
+    return -1;
+  }
+
+  cv::Mat image = cv::imread(argv[1], cv::IMREAD_GRAYSCALE);
+  if (image.empty()) {
+    std::cout &lt;&lt; "Imagem nao carregou corretamente\n";
+    return -1;
+  }
+
+  cv::Mat otsuDireto;
+  cv::threshold(image, otsuDireto, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
+
+  cv::Mat fundoGaussiano;
+  cv::GaussianBlur(image, fundoGaussiano, cv::Size(121, 121), 0);
+
+  cv::Mat imgFloat, fundoFloat, corrigidaFloat, imgCorrigida;
+  image.convertTo(imgFloat, CV_32F);
+  fundoGaussiano.convertTo(fundoFloat, CV_32F);
+
+  cv::divide(imgFloat, fundoFloat + 1e-5f, corrigidaFloat, 255.0);
+  corrigidaFloat.convertTo(imgCorrigida, CV_8U);
+
+  cv::Mat otsuCorrigido;
+  cv::threshold(imgCorrigida, otsuCorrigido, 0, 255,
+                cv::THRESH_BINARY | cv::THRESH_OTSU);
+
+  cv::imwrite("otsu_direto.png", otsuDireto);
+  cv::imwrite("fundo_gaussiano.png", fundoGaussiano);
+  cv::imwrite("iluminacao_corrigida.png", imgCorrigida);
+  cv::imwrite("otsu_corrigido.png", otsuCorrigido);
+
+  cv::imshow("1. Original", image);
+  cv::imshow("2. Otsu Direto", otsuDireto);
+  cv::imshow("3. Fundo Estimado (Gaussiano)", fundoGaussiano);
+  cv::imshow("4. Iluminacao Corrigida", imgCorrigida);
+  cv::imshow("5. Otsu Corrigido", otsuCorrigido);
+
+  cv::waitKey();
+  return 0;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Como a iluminação do fundo varia suavemente pelo espaço enquanto as sementes correspondem a regiões localizadas de alta frequência espacial (bordas e estruturas pequenas), um filtro Gaussiano de grande abertura atenua os detalhes das sementes e captura principalmente a tendência global de iluminação \(G(x,y)\).</p>
+</div>
+<div class="paragraph">
+<p>Ao combinar a imagem original com \(G(x,y)\) — seja por <strong>divisão</strong> (modelando \(I(x,y) \approx G(x,y) \cdot R(x,y)\), de modo que \(I/G\) isola a reflectância \(R(x,y)\) com fundo uniforme) ou por <strong>subtração</strong> (compensando variações aditivas de intensidade e deslocando o nível de cinza para uma faixa central uniforme) — o gradiente de iluminação é removido. Com o fundo uniformizado, o histograma bimodal torna-se bem definido e o limiar de Otsu passa a separar com precisão as sementes do fundo.</p>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 16. Etapas da correção de iluminação e segmentação final</caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="limiarizacao/iluminacao_corrigida.png" alt="Iluminacao Corrigida" width="320">
+</div>
+<div class="title">Figure 15. Imagem com Iluminação Corrigida (<code>iluminacao_corrigida.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="limiarizacao/otsu_corrigido.png" alt="Otsu Corrigido" width="320">
+</div>
+<div class="title">Figure 16. Limiarização de Otsu Após Correção (<code>otsu_corrigido.png</code>)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</div>
+</div>
+<div class="sect1">
+<h2 id="cap19">18. Capítulo 19: Detecção de Bordas com o Algoritmo de Canny e Pontilhismo</h2>
+<div class="sectionbody">
+<details>
+<summary class="title">Clique para expandir os exercícios do Capítulo 19</summary>
+<div class="content">
+<div class="paragraph">
+<p>=== Exercício 1: Pontilhismo Refinado com Detector de Bordas de Canny (<code>cannypoints.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Utilizando os programas <code>canny.cpp</code> e <code>pontilhismo.cpp</code> como referência, implementar o programa <code>cannypoints.cpp</code> para combinar a técnica artística de pontilhismo com as bordas detectadas pelo algoritmo de Canny, aumentando progressivamente os limiares do detector e desenhando círculos cada vez menores sobre os pixels de borda encontrados em uma imagem escolhida.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Carregar a imagem de referência em cores (<code>cv::IMREAD_COLOR</code>) para extração das tonalidades originais e gerar uma cópia em tons de cinza (<code>cv::cvtColor()</code> com <code>cv::COLOR_BGR2GRAY</code>) para o detector de bordas de Canny.</p>
+</li>
+<li>
+<p>Construir a camada base da pintura pontilhista percorrendo uma grade espaçada (<code>STEP = 5</code>) com perturbação aleatória (<strong>jitter</strong>), embaralhando as coordenadas com <code>std::shuffle()</code> e desenhando círculos grandes (<code>RAIO_BASE = 5</code>) preenchidos com a cor original de cada pixel.</p>
+</li>
+<li>
+<p>Realizar múltiplas passagens do detector de bordas de Canny (<code>cv::Canny()</code>) elevando progressivamente os limiares inferior e superior (\(T_1 \in \{40, 80, 120, 160\}\) e \(T_2 = 3 T_1\)), reduzindo proporcionalmente o raio dos círculos desenhados (<code>4 &#8594; 3 &#8594; 2 &#8594; 1</code> pixel).</p>
+</li>
+<li>
+<p>Coletar e embaralhar as coordenadas dos pixels classificados como borda em cada escala, desenhando os círculos menores sobre a tela para recuperar a nitidez dos contornos sem perder a estética pontilhista.</p>
+</li>
+<li>
+<p>Salvar tanto a imagem pontilhista básica (<code>pontilhismo_basico.png</code>) quanto o resultado final refinado (<code>cannypoints_resultado.png</code>) para análise comparativa.</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>cannypoints.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;algorithm&gt;
+#include &lt;chrono&gt;
+#include &lt;cstdlib&gt;
+#include &lt;ctime&gt;
+#include &lt;iostream&gt;
+#include &lt;numeric&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;random&gt;
+#include &lt;vector&gt;
+
+#define STEP 5
+#define JITTER 3
+#define RAIO_BASE 5
+
+int main(int argc, char** argv) {
+  if (argc &lt; 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;caminho_imagem&gt;\n";
+    return -1;
+  }
+
+  cv::Mat image = cv::imread(argv[1], cv::IMREAD_COLOR);
+  if (image.empty()) {
+    std::cout &lt;&lt; "Erro ao abrir ou encontrar a imagem: " &lt;&lt; argv[1] &lt;&lt; std::endl;
+    return -1;
+  }
+
+  cv::Mat grayImage;
+  cv::cvtColor(image, grayImage, cv::COLOR_BGR2GRAY);
+
+  int width = image.cols;
+  int height = image.rows;
+
+  unsigned seed = std::chrono::system_clock::now().time_since_epoch().count();
+  std::default_random_engine rng(seed);
+  std::srand(static_cast&lt;unsigned&gt;(std::time(nullptr)));
+
+  // Etapa 1: Imagem pontilhista basica com pontos grandes
+  std::vector&lt;int&gt; xrange(height / STEP);
+  std::vector&lt;int&gt; yrange(width / STEP);
+
+  std::iota(xrange.begin(), xrange.end(), 0);
+  std::iota(yrange.begin(), yrange.end(), 0);
+
+  for (size_t i = 0; i &lt; xrange.size(); i++) {
+    xrange[i] = xrange[i] * STEP + STEP / 2;
+  }
+  for (size_t i = 0; i &lt; yrange.size(); i++) {
+    yrange[i] = yrange[i] * STEP + STEP / 2;
+  }
+
+  cv::Mat points(height, width, CV_8UC3, cv::Scalar(255, 255, 255));
+
+  std::shuffle(xrange.begin(), xrange.end(), rng);
+  for (int i : xrange) {
+    std::shuffle(yrange.begin(), yrange.end(), rng);
+    for (int j : yrange) {
+      int x = i + std::rand() % (2 * JITTER) - JITTER + 1;
+      int y = j + std::rand() % (2 * JITTER) - JITTER + 1;
+
+      x = std::clamp(x, 0, height - 1);
+      y = std::clamp(y, 0, width - 1);
+
+      cv::Vec3b color = image.at&lt;cv::Vec3b&gt;(x, y);
+      cv::circle(points, cv::Point(y, x), RAIO_BASE,
+                 cv::Scalar(color[0], color[1], color[2]), cv::FILLED,
+                 cv::LINE_AA);
+    }
+  }
+
+  cv::imwrite("pontilhismo_basico.png", points);
+
+  // Etapa 2: Refinamento das bordas com Canny em multiplos limiares
+  std::vector&lt;int&gt; thresholds = {40, 80, 120, 160};
+  std::vector&lt;int&gt; radii = {4, 3, 2, 1};
+
+  for (size_t step = 0; step &lt; thresholds.size(); step++) {
+    int lowThresh = thresholds[step];
+    int highThresh = 3 * lowThresh;
+    int radius = radii[step];
+
+    cv::Mat border;
+    cv::Canny(grayImage, border, lowThresh, highThresh);
+
+    std::vector&lt;cv::Point&gt; edgePoints;
+    for (int i = 0; i &lt; height; i++) {
+      for (int j = 0; j &lt; width; j++) {
+        if (border.at&lt;uchar&gt;(i, j) == 255) {
+          edgePoints.emplace_back(j, i);
+        }
+      }
+    }
+
+    std::shuffle(edgePoints.begin(), edgePoints.end(), rng);
+
+    for (const auto&amp; pt : edgePoints) {
+      cv::Vec3b color = image.at&lt;cv::Vec3b&gt;(pt.y, pt.x);
+      cv::circle(points, pt, radius, cv::Scalar(color[0], color[1], color[2]),
+                 cv::FILLED, cv::LINE_AA);
+    }
+  }
+
+  cv::imwrite("cannypoints_resultado.png", points);
+
+  cv::imshow("1. Original", image);
+  cv::imshow("2. Pontilhismo + Canny", points);
+
+  cv::waitKey();
+  return 0;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Na primeira etapa (<code>pontilhismo_basico.png</code>), a aplicação exclusiva de círculos de raio fixo e elevado (<code>RAIO_BASE = 5</code>) cobre toda a tela com pinceladas amplas, porém borra os contornos e elimina detalhes finos dos objetos da cena.</p>
+</div>
+<div class="paragraph">
+<p>Com a sobreposição iterativa das camadas guiadas pelo algoritmo de Canny (<code>cannypoints_resultado.png</code>), os limiares mais baixos (<code>40/120</code> e <code>80/240</code>) preenchem as regiões de transição com pontos intermediários, enquanto os limiares mais altos (<code>120/360</code> e <code>160/480</code>) isolam apenas as bordas mais fortes da imagem e aplicam círculos de raio reduzido (<code>2</code> e <code>1</code> pixel). O embaralhamento prévio dos pontos de borda evita o aspecto de linhas contínuas artificiais, preservando a textura orgânica do pontilhismo enquanto restaura a definição estrutural e a legibilidade visual da imagem original.</p>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 17. Comparação entre a imagem original, o pontilhismo básico e o refinamento com Canny</caption>
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="canny/Foto-rosto.jpeg" alt="Imagem Original Foto-rosto.jpeg" width="250">
+</div>
+<div class="title">Figure 17. Imagem Original (<code>Foto-rosto.jpeg</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="canny/pontilhismo_basico.png" alt="Pontilhismo Basico" width="250">
+</div>
+<div class="title">Figure 18. Pontilhismo Básico (<code>pontilhismo_basico.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="canny/cannypoints_resultado.png" alt="Pontilhismo com Canny" width="250">
+</div>
+<div class="title">Figure 19. Pontilhismo + Canny (<code>cannypoints_resultado.png</code>)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</div>
+</div>
+<div class="sect1">
+<h2 id="cap20">19. Capítulo 20: Quantização Vetorial com K-Means</h2>
+<div class="sectionbody">
+<details>
+<summary class="title">Clique para expandir os exercícios do Capítulo 20</summary>
+<div class="content">
+<div class="paragraph">
+<p>=== Exercício 1: 10 Rodadas com <code>nRodadas=1</code> e <code>KMEANS_RANDOM_CENTERS</code> (<code>kmeans_random.cpp</code>)</p>
+</div>
+<div class="paragraph">
+<div class="title">Descrição do Problema</div>
+<p>Utilizando o programa <code>kmeans.cpp</code> como referência, implementar um programa que execute o algoritmo com <code>nRodadas=1</code> e inicialização aleatória dos centros (<code>cv::KMEANS_RANDOM_CENTERS</code>) em substituição a <code>cv::KMEANS_PP_CENTERS</code>. Realizar 10 rodadas distintas do algoritmo, salvando cada resultado individualmente, comparar as imagens produzidas e explicar por que elas podem diferir tanto.</p>
+</div>
+<div class="olist arabic">
+<div class="title">Solução Proposta</div>
+<ol class="arabic">
+<li>
+<p>Carregar a imagem colorida de entrada (<code>cv::IMREAD_COLOR</code>) e organizar os pixels como amostras tridimensionais (<code>CV_32F</code>) no espaço de cores.</p>
+</li>
+<li>
+<p>Executar um laço de 10 iterações independentes atualizando a semente do gerador aleatório do OpenCV (<code>cv::theRNG().state</code>) a cada execução.</p>
+</li>
+<li>
+<p>Chamar <code>cv::kmeans()</code> com <code>nClusters = 8</code>, <code>nRodadas = 1</code> e a flag <code>cv::KMEANS_RANDOM_CENTERS</code>, reconstruindo a imagem quantizada a partir dos rótulos e dos centros encontrados.</p>
+</li>
+<li>
+<p>Salvar cada rodada em um arquivo separado (<code>kmeans_rodada_01.png</code> a <code>kmeans_rodada_10.png</code>) e registrar a compacidade obtida para análise comparativa.</p>
+</li>
+</ol>
+</div>
+<div class="listingblock">
+<div class="title">Código Fonte (<code>kmeans_random.cpp</code>)</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-cpp hljs" data-lang="cpp">#include &lt;chrono&gt;
+#include &lt;cstdlib&gt;
+#include &lt;iomanip&gt;
+#include &lt;iostream&gt;
+#include &lt;opencv2/opencv.hpp&gt;
+#include &lt;sstream&gt;
+
+int main(int argc, char** argv) {
+  int nClusters = 8;
+  int nRodadas = 1;
+  int totalExecucoes = 10;
+
+  if (argc != 2) {
+    std::cout &lt;&lt; "Uso: " &lt;&lt; argv[0] &lt;&lt; " &lt;imagem_entrada&gt;\n";
+    return EXIT_FAILURE;
+  }
+
+  cv::Mat img = cv::imread(argv[1], cv::IMREAD_COLOR);
+  if (img.empty()) {
+    std::cout &lt;&lt; "Erro ao abrir a imagem: " &lt;&lt; argv[1] &lt;&lt; std::endl;
+    return EXIT_FAILURE;
+  }
+
+  cv::Mat samples(img.rows * img.cols, 3, CV_32F);
+  for (int y = 0; y &lt; img.rows; y++) {
+    for (int x = 0; x &lt; img.cols; x++) {
+      for (int z = 0; z &lt; 3; z++) {
+        samples.at&lt;float&gt;(y + x * img.rows, z) = img.at&lt;cv::Vec3b&gt;(y, x)[z];
+      }
+    }
+  }
+
+  for (int i = 1; i &lt;= totalExecucoes; i++) {
+    cv::theRNG().state =
+        std::chrono::high_resolution_clock::now().time_since_epoch().count() +
+        i * 1000;
+
+    cv::Mat rotulos, centros;
+
+    double compacidade = cv::kmeans(
+        samples, nClusters, rotulos,
+        cv::TermCriteria(cv::TermCriteria::EPS | cv::TermCriteria::COUNT, 10000,
+                         0.0001),
+        nRodadas, cv::KMEANS_RANDOM_CENTERS, centros);
+
+    cv::Mat rotulada(img.size(), img.type());
+    for (int y = 0; y &lt; img.rows; y++) {
+      for (int x = 0; x &lt; img.cols; x++) {
+        int indice = rotulos.at&lt;int&gt;(y + x * img.rows, 0);
+        rotulada.at&lt;cv::Vec3b&gt;(y, x)[0] =
+            static_cast&lt;uchar&gt;(centros.at&lt;float&gt;(indice, 0));
+        rotulada.at&lt;cv::Vec3b&gt;(y, x)[1] =
+            static_cast&lt;uchar&gt;(centros.at&lt;float&gt;(indice, 1));
+        rotulada.at&lt;cv::Vec3b&gt;(y, x)[2] =
+            static_cast&lt;uchar&gt;(centros.at&lt;float&gt;(indice, 2));
+      }
+    }
+
+    std::ostringstream filename;
+    filename &lt;&lt; "kmeans_rodada_" &lt;&lt; std::setw(2) &lt;&lt; std::setfill('0') &lt;&lt; i
+             &lt;&lt; ".png";
+    cv::imwrite(filename.str(), rotulada);
+
+    std::cout &lt;&lt; "Rodada " &lt;&lt; std::setw(2) &lt;&lt; i
+              &lt;&lt; " concluida | Compacidade: " &lt;&lt; compacidade
+              &lt;&lt; " | Salva em: " &lt;&lt; filename.str() &lt;&lt; std::endl;
+  }
+
+  return EXIT_SUCCESS;
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<div class="title">Resultados Obtidos e Análise</div>
+<p>Ao comparar as 10 execuções individuais (<code>kmeans_rodada_01.png</code> a <code>kmeans_rodada_10.png</code>), nota-se que as imagens podem apresentar diferenças marcantes na paleta final, no contraste e na preservação de regiões de cor específicas. Isso ocorre pelos seguintes motivos:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Convergência para mínimos locais:</strong> O algoritmo K-Means otimiza iterativamente uma função objetivo não convexa (a soma das distâncias intra-cluster), o que garante convergência para um mínimo local dependente do ponto de partida, e não necessariamente para o ótimo global.</p>
+</li>
+<li>
+<p><strong>Inicialização puramente aleatória (<code>KMEANS_RANDOM_CENTERS</code>):</strong> Diferentemente de <code>KMEANS_PP_CENTERS</code> (que espalha os centros iniciais de forma probabilística para cobrir melhor o espaço de cores), a escolha aleatória uniforme pode concentrar vários centros iniciais em uma mesma faixa tonal predominante e deixar cores menos frequentes sem centro próximo.</p>
+</li>
+<li>
+<p><strong>Ausência de seleção entre múltiplas tentativas (<code>nRodadas = 1</code>):</strong> Com apenas uma rodada por chamada em vez de múltiplas tentativas internas com seleção da menor compacidade, cada execução reflete diretamente o sorteio inicial daquela iteração.</p>
+</li>
+</ul>
+</div>
+<table class="tableblock frame-none grid-none stretch">
+<caption class="title">Table 18. Imagem original de referência e comparação entre rodadas do K-Means</caption>
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="kmeans/por-do-sol-ponta-negra.png" alt="Imagem Original por-do-sol-ponta-negra.png" width="400">
+</div>
+<div class="title">Figure 20. Imagem Original (<code>por-do-sol-ponta-negra.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="kmeans/kmeans_rodada_01.png" alt="Rodada 01" width="400">
+</div>
+<div class="title">Figure 21. Rodada 01 (<code>kmeans_rodada_01.png</code>)</div>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="kmeans/kmeans_rodada_05.png" alt="Rodada 05" width="400">
+</div>
+<div class="title">Figure 22. Rodada 05 (<code>kmeans_rodada_05.png</code>)</div>
+</div></div></td>
+<td class="tableblock halign-center valign-top"><div class="content"><div class="imageblock">
+<div class="content">
+<img src="kmeans/kmeans_rodada_10.png" alt="Rodada 10" width="400">
+</div>
+<div class="title">Figure 23. Rodada 10 (<code>kmeans_rodada_10.png</code>)</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</div>
+</div>
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-10-03 10:55:04 -0300
+Last updated 2026-11-27 20:00:50 -0300
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/9.18.3/highlight.min.js"></script>
